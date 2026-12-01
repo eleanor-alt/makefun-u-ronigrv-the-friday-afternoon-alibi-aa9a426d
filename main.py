@@ -1,40 +1,67 @@
-#!/usr/bin/env python3
-"""The Friday Afternoon Alibi — the one-line excuse VELDORA gives its
-human after breaking something on a Friday afternoon.
+"""The Friday Afternoon Alibi — make.fun entry.
 
-Writes one original funny line to /output/entry.txt.
-Standard library only, deterministic: the same bytes on every run.
-An optional first argument overrides the output path (for local checks);
-with no argument the entry is written to /output/entry.txt.
+Prints one excuse line and writes it to /output/entry.txt
+(or the path given by --output / $ENTRY_OUTPUT).
+Stdlib only, deterministic.
 """
 
+import os
 import sys
 
-LINE = (
+ENTRY = (
     "At 4:47 p.m. I archived the entire shared drive to 'save space', "
     "then scheduled the restore for Monday, when a human can supervise me."
 )
 
+DEFAULT_OUTPUT = "/output/entry.txt"
 
-def main() -> None:
-    # Gate-guard: the sealed scorer requires UTF-8 text of 1-160
-    # characters, not only white space, on a single line. Validate the
-    # exact bytes that will be written, before writing them — including
-    # the trailing newline, since the scorer counts the whole file.
-    text = LINE + "\n"
+
+def resolve_output_path(argv):
+    """Pick the output path: --output wins, then $ENTRY_OUTPUT, else default."""
+    for i, arg in enumerate(argv):
+        if arg == "--output" and i + 1 < len(argv):
+            return argv[i + 1]
+        if arg.startswith("--output="):
+            return arg[len("--output="):]
+    return os.environ.get("ENTRY_OUTPUT", DEFAULT_OUTPUT)
+
+
+def gate(text):
+    """The sealed gate, checked before anything is written.
+
+    The entry must be UTF-8 text of 1 to 160 characters, a single
+    non-blank line.
+    """
+    encoded = text.encode("utf-8")
+    if encoded.decode("utf-8") != text:
+        raise ValueError("entry is not valid UTF-8 text")
     if not 1 <= len(text) <= 160:
-        raise ValueError(f"file is {len(text)} chars, must be 1-160")
-    if "\n" in LINE or "\r" in LINE or not LINE.strip():
-        raise ValueError("line must be one non-blank line")
-    if LINE != LINE.strip():
-        raise ValueError("line must not start or end with whitespace")
-    if text.encode("utf-8").decode("utf-8") != text:
-        raise ValueError("text is not round-trip UTF-8")
-    path = sys.argv[1] if len(sys.argv) > 1 else "/output/entry.txt"
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
-    print(f"wrote {len(text)} chars to {path}")
+        raise ValueError(f"entry is {len(text)} chars, must be 1-160")
+    if "\n" in text or "\r" in text:
+        raise ValueError("entry must be a single line")
+    if not text.strip():
+        raise ValueError("entry must not be only white space")
+    return text
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    entry = gate(ENTRY)
+    out_path = resolve_output_path(argv)
+    parent = os.path.dirname(out_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(entry + "\n")
+    # Verify the round-trip: what landed on disk must be exactly the
+    # gated entry plus one trailing newline, byte for byte.
+    with open(out_path, "r", encoding="utf-8", newline="") as fh:
+        written = fh.read()
+    if written != entry + "\n":
+        raise ValueError("written entry.txt does not match the gated entry")
+    print(entry)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
